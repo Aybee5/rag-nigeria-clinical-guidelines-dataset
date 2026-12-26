@@ -1,251 +1,157 @@
-import json
-import asyncio
-import sys
-import os
-import time
-import traceback
-from typing import Dict, List, Any, Optional
 import argparse
-import logging
-import aiohttp
-from datetime import datetime
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+import time
 
-# Add parent directory to path so we can import from sibling directories
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
-# Import the evaluator
-from metrics import AgentEvaluator
+from metrics import ClinicalRAGEvaluator
+import rag_processing
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("evaluation.log"),
-        logging.StreamHandler()
-    ]
-)
-logger = logging.getLogger("agent_evaluation")
 
-class AgentTester:
-    """Test runner for incident management chatbot agent."""
-    
-    def __init__(self, api_url: str, test_queries_path: str):
-        """
-        Initialize the tester.
-        
-        Args:
-            api_url: URL of the chat API endpoint
-            test_queries_path: Path to the JSON file containing test queries
-        """
-        self.api_url = api_url
-        self.test_queries_path = test_queries_path
-        self.evaluator = AgentEvaluator()
-        self.test_queries = []
-        self.session = None
-        
-    async def load_test_queries(self) -> None:
-        """Load test queries from JSON file."""
-        try:
-            with open(self.test_queries_path, 'r') as f:
-                data = json.load(f)
-                self.test_queries = data.get("test_queries", [])
-                logger.info(f"Loaded {len(self.test_queries)} test queries")
-        except Exception as e:
-            logger.error(f"Failed to load test queries: {str(e)}")
-            raise
-    
-    async def initialize(self) -> None:
-        """Initialize the tester."""
-        await self.load_test_queries()
-        self.session = aiohttp.ClientSession()
-        logger.info("Initialized agent tester")
-        
-    async def close(self) -> None:
-        """Close any open resources."""
-        if self.session:
-            await self.session.close()
-        logger.info("Closed agent tester")
-        
-    async def get_agent_response(self, query: str) -> Dict[str, Any]:
-        """
-        Send a query to the agent and get the response.
-        
-        Args:
-            query: The query to send to the agent
-            
-        Returns:
-            The agent's response
-        """
-        try:
-            async with self.session.post(
-                self.api_url,
-                json={"message": query, "capture_details": True},
-                timeout=120  # Increased timeout for complex queries
-            ) as response:
-                if response.status != 200:
-                    error_text = await response.text()
-                    logger.error(f"API request failed with status {response.status}: {error_text}")
-                    return {"error": f"API request failed: {error_text}"}
-                    
-                return await response.json()
-                
-        except Exception as e:
-            logger.error(f"Error calling agent API: {str(e)}")
-            return {"error": str(e)}
-    
-    async def run_single_test(self, test_case: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Run a single test case.
-        
-        Args:
-            test_case: The test case to run
-            
-        Returns:
-            The test result
-        """
-        query_id = test_case.get("id", "unknown")
-        query = test_case.get("query", "")
-        expected_tools = test_case.get("expected_tools", [])
-        expected_content = test_case.get("expected_content", [])
-        
-        logger.info(f"Running test {query_id}: {query}")
-        
-        # Record start time
-        start_time = time.time()
-        
-        # Send query to agent
-        agent_response = await self.get_agent_response(query)
-        
-        # Record elapsed time
-        elapsed_time = time.time() - start_time
-        
-        # Extract tool calls and thought process from the enhanced response
-        tool_calls = agent_response.get("tool_calls", [])
-        thought_process = agent_response.get("thought_process", "")
-        
-        # Evaluate the response
-        evaluation = self.evaluator.evaluate_response(
-            query_id=query_id,
-            query=query,
-            expected_tools=expected_tools,
-            expected_content=expected_content,
-            agent_response=agent_response,
-            tool_calls=tool_calls,
-            thought_process=thought_process
+def load_queries(path: Path) -> list[dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    queries = data.get("test_queries", [])
+    if not queries:
+        raise ValueError(f"No test_queries found in {path}")
+    return queries
+
+
+def run_evaluation(
+    queries_path: Path,
+    mode: str = "bm25",
+    top_k: int = 5,
+    output_path: Path | None = None,
+    min_recall_at_1: float | None = None,
+) -> dict:
+    queries = load_queries(queries_path)
+    rag_processing.initialize_vector_database(
+        rag_processing.ENCODED_DIR, rag_processing.PROCESSED_JSON_DIR
+    )
+    use_dense = mode == "hybrid"
+
+    evaluator = ClinicalRAGEvaluator(top_k=top_k)
+
+    for case in queries:
+        history = case.get("history")
+        effective_query = rag_processing.contextualize_query(case["query"], history)
+
+        t0 = time.perf_counter()
+        retrieved = rag_processing.retrieve_chunks(
+            effective_query,
+            top_k=top_k,
+            use_dense=use_dense,
         )
-        
-        # Add response time to the evaluation
-        evaluation["response_time"] = elapsed_time
-        
-        # Add the category from the test case
-        evaluation["category"] = test_case.get("category", "unknown")
-        
-        logger.info(f"Completed test {query_id} with overall score: {evaluation['scores']['overall']:.2f}")
-        
-        return evaluation
-    
-    async def run_all_tests(self, max_concurrent: int = 2) -> List[Dict[str, Any]]:
-        """
-        Run all test cases.
-        
-        Args:
-            max_concurrent: Maximum number of concurrent tests
-            
-        Returns:
-            List of test results
-        """
-        logger.info(f"Starting evaluation run with {len(self.test_queries)} queries")
-        
-        # Create semaphore to limit concurrency
-        semaphore = asyncio.Semaphore(max_concurrent)
-        
-        async def bounded_run_test(test_case):
-            async with semaphore:
-                return await self.run_single_test(test_case)
-        
-        # Run tests with bounded concurrency
-        tasks = [bounded_run_test(test) for test in self.test_queries]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        
-        # Filter out exceptions
-        valid_results = []
-        for i, result in enumerate(results):
-            if isinstance(result, Exception):
-                logger.error(f"Test {i} failed with error: {str(result)}")
-                logger.error(traceback.format_exception(type(result), result, result.__traceback__))
-            else:
-                valid_results.append(result)
-        
-        logger.info(f"Completed {len(valid_results)} tests successfully")
-        
-        return valid_results
-    
-    def generate_and_export_report(self, output_path: str) -> None:
-        """
-        Generate and export the evaluation report.
-        
-        Args:
-            output_path: Path where to save the report
-        """
-        # Generate a timestamped filename if only a directory is provided
-        if os.path.isdir(output_path):
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = os.path.join(output_path, f"agent_evaluation_report_{timestamp}.json")
-            
-        # Export the report
-        self.evaluator.export_report(output_path)
-        logger.info(f"Exported evaluation report to {output_path}")
-        
-        # Also export a summary to the console
-        report = self.evaluator.generate_report()
-        summary = report["summary"]
-        
-        logger.info("\n" + "="*50)
-        logger.info(f"EVALUATION SUMMARY")
-        logger.info("="*50)
-        logger.info(f"Total queries: {summary['total_queries']}")
-        logger.info(f"Passed queries: {summary['passed_queries']} ({summary['pass_rate']*100:.1f}%)")
-        logger.info("\nAverage scores:")
-        for metric, score in summary["average_scores"].items():
-            logger.info(f"  {metric}: {score:.2f}")
-        logger.info("="*50)
-        
-        # Category breakdowns
-        logger.info("\nPERFORMANCE BY CATEGORY")
-        logger.info("="*50)
-        for category, metrics in report.get("category_metrics", {}).items():
-            logger.info(f"Category: {category}")
-            logger.info(f"  Count: {metrics['count']}")
-            logger.info(f"  Pass rate: {metrics['pass_rate']*100:.1f}%")
-            logger.info(f"  Average score: {metrics['avg_overall_score']:.2f}")
-            logger.info("-"*50)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        formatted_context = rag_processing.format_retrieved_context(retrieved)
 
-async def main():
-    parser = argparse.ArgumentParser(description='Run evaluation on incident management chatbot agent')
-    parser.add_argument('--api-url', type=str, default='http://localhost:8001/evaluation/chat', 
-                      help='URL of the evaluation chat API endpoint')
-    parser.add_argument('--test-queries', type=str, default='evaluation/test_queries.json',
-                      help='Path to the test queries JSON file')
-    parser.add_argument('--output', type=str, default='evaluation/results',
-                      help='Path to save the evaluation report')
-    parser.add_argument('--max-concurrent', type=int, default=2,
-                      help='Maximum number of concurrent test requests')
-    
+        evaluator.evaluate_case(
+            test_case=case,
+            retrieved=retrieved,
+            formatted_context=formatted_context,
+            latency_ms=latency_ms,
+            effective_query=effective_query,
+        )
+
+    report = evaluator.generate_report()
+    report["metadata"] = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "requested_mode": mode,
+        "top_k": top_k,
+        "queries_file": str(queries_path),
+        "rag_status": rag_processing.get_rag_status(),
+    }
+
+    summary = report["summary"]
+    print("=" * 64)
+    print(f"NSTG 2022 Clinical RAG Evaluation ({mode.upper()}, top_k={top_k})")
+    print("=" * 64)
+    print(f"Total queries:          {summary['total_queries']} ({summary['in_scope_queries']} in-scope, {summary['out_of_scope_queries']} out-of-scope)")
+    print(f"Overall pass rate:      {summary['passed_queries']}/{summary['total_queries']} ({summary['pass_rate'] * 100:.1f}%)")
+    print(f"Recall@1 / @3 / @5:     {summary['recall_at_1'] * 100:.1f}% / {summary['recall_at_3'] * 100:.1f}% / {summary['recall_at_5'] * 100:.1f}%")
+    print(f"MRR@{top_k}:                  {summary['mrr']:.4f}")
+    print(f"NDCG@{top_k}:                 {summary['ndcg']:.4f}")
+    print(f"Avg keyword coverage:   {summary['avg_keyword_coverage'] * 100:.1f}%")
+    print(f"Dedup pass rate:        {summary['dedup_pass_rate'] * 100:.1f}%")
+    print(f"OOS calibration rate:   {summary['oos_calibration_rate'] * 100:.1f}%")
+    print(f"Latency avg / p95:      {summary['avg_latency_ms']:.2f} ms / {summary['p95_latency_ms']:.2f} ms")
+    print("-" * 64)
+    print("By category:")
+    for cat, stats in summary["categories"].items():
+        r1_str = f"R@1={stats['recall_at_1'] * 100:.0f}%" if stats["recall_at_1"] is not None else "n/a"
+        print(
+            f"  {cat:22s} n={stats['count']:2d}  pass={stats['pass_rate'] * 100:5.1f}%  {r1_str:8s}  avg={stats['avg_latency_ms']:5.2f}ms"
+        )
+
+    failures = [r for r in report["results"] if not r["pass"]]
+    if failures:
+        print("-" * 64)
+        print("Failures:")
+        for fail in failures:
+            print(f"  - [{fail['id']}] {fail['query']!r}")
+            print(f"      top={fail['top_conditions'][:3]} conf={fail['overall_confidence']}")
+            if fail.get("missing_keywords"):
+                print(f"      missing_keywords={fail['missing_keywords']}")
+
+    if output_path is not None:
+        if output_path.suffix == "":
+            output_path.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+            output_path = output_path / f"nstg_eval_{mode}_{stamp}.json"
+        else:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(f"\nSaved report to {output_path}")
+
+    if min_recall_at_1 is not None and summary["recall_at_1"] < min_recall_at_1:
+        raise SystemExit(
+            f"Evaluation gate failed: Recall@1 {summary['recall_at_1']:.4f} < {min_recall_at_1:.4f}"
+        )
+
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate NSTG 2022 clinical RAG retrieval pipeline")
+    parser.add_argument(
+        "--mode",
+        choices=("bm25", "hybrid"),
+        default="bm25",
+        help="Retrieval mode: 'bm25' (offline, default) or 'hybrid' (dense + BM25, requires GOOGLE_API_KEY)",
+    )
+    parser.add_argument("--top-k", type=int, default=5, help="Number of results to retrieve per query")
+    parser.add_argument(
+        "--test-queries",
+        type=Path,
+        default=Path(__file__).resolve().parent / "test_queries.json",
+        help="Path to test queries JSON file",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional JSON file path or directory to save full evaluation report",
+    )
+    parser.add_argument(
+        "--min-recall-at-1",
+        type=float,
+        default=None,
+        help="Optional CI threshold (0.0-1.0); exits non-zero if Recall@1 falls below threshold",
+    )
     args = parser.parse_args()
-    
-    # Create output directory if it doesn't exist
-    os.makedirs(args.output, exist_ok=True)
-    
-    # Initialize tester
-    tester = AgentTester(args.api_url, args.test_queries)
-    
-    try:
-        await tester.initialize()
-        await tester.run_all_tests(max_concurrent=args.max_concurrent)
-        tester.generate_and_export_report(args.output)
-    finally:
-        await tester.close()
+    run_evaluation(
+        queries_path=args.test_queries,
+        mode=args.mode,
+        top_k=args.top_k,
+        output_path=args.output,
+        min_recall_at_1=args.min_recall_at_1,
+    )
+
 
 if __name__ == "__main__":
-    asyncio.run(main()) 
+    main()

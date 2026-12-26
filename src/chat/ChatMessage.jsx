@@ -62,8 +62,74 @@ export function MessageHeader() {
   );
 }
 
+function SourceCitations({ sources, retrievalConfidence, retrievalMode }) {
+  if (!Array.isArray(sources) || sources.length === 0) {
+    return null;
+  }
+
+  const confidenceClass =
+    retrievalConfidence === "high"
+      ? styles.confidence_high
+      : retrievalConfidence === "medium"
+      ? styles.confidence_medium
+      : styles.confidence_low;
+
+  return (
+    <div className={styles.sources} aria-label="Retrieved guideline sources">
+      <div className={styles.sources_header}>
+        <span className={styles.sources_title}>Sources</span>
+        {retrievalConfidence && (
+          <span
+            className={classnames(styles.sources_badge, confidenceClass)}
+            title={
+              retrievalMode
+                ? `Retrieval mode: ${retrievalMode}`
+                : "Retrieval relevance"
+            }
+          >
+            {retrievalConfidence} relevance
+          </span>
+        )}
+      </div>
+      <div className={styles.sources_list}>
+        {sources.map((item, idx) => {
+          const rank = item.rank ?? idx + 1;
+          const label = item.condition_name || item.title || "Guideline";
+          const guideline = item.source || "NSTG 2022";
+          const itemConf = item.confidence ? ` · Relevance: ${item.confidence}` : "";
+          const dotClass =
+            item.confidence === "high"
+              ? styles.dot_high
+              : item.confidence === "medium"
+              ? styles.dot_medium
+              : styles.dot_low;
+          return (
+            <span
+              key={`${rank}-${label}`}
+              className={styles.source_chip}
+              title={`${guideline}${itemConf}`}
+            >
+              <span className={classnames(styles.source_dot, dotClass)} />
+              <span className={styles.source_rank}>{rank}.</span>
+              <span className={styles.source_name}>{label}</span>
+              <span className={styles.source_guideline}>({guideline})</span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function MessageItem(props) {
-  const { content, sentTime, role } = props;
+  const {
+    content,
+    sentTime,
+    role,
+    sources,
+    retrievalConfidence,
+    retrievalMode,
+  } = props;
   const { removeMessage } = useGlobal();
   return (
     <div className={classnames(styles.item, styles[role])}>
@@ -91,6 +157,13 @@ export function MessageItem(props) {
             </div>
           </div>
           <MessageRender>{content}</MessageRender>
+          {role !== "user" && (
+            <SourceCitations
+              sources={sources}
+              retrievalConfidence={retrievalConfidence}
+              retrievalMode={retrievalMode}
+            />
+          )}
         </div>
       </div>
     </div>

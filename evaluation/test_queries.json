@@ -1,100 +1,347 @@
 {
+  "description": "Curated NSTG 2022 clinical RAG evaluation queries covering direct conditions, abbreviations/aliases, British/American spellings, drug queries, compound qualifiers, multi-turn follow-ups, duplicate suppression, and out-of-scope calibration.",
   "test_queries": [
     {
-      "id": "search_basic_1",
-      "category": "search_incident_context",
-      "complexity": "basic",
-      "query": "What steps should I take when troubleshooting a network outage?",
-      "expected_tools": ["search_incident_context"],
-      "expected_content": ["troubleshooting", "network", "steps"]
+      "id": "direct_malaria",
+      "category": "direct_condition",
+      "query": "What is the treatment for severe malaria in Nigeria?",
+      "expected_conditions": ["malaria"],
+      "expected_keywords": ["artesunate", "artemether-lumefantrine"]
     },
     {
-      "id": "search_basic_2",
-      "category": "search_incident_context",
-      "complexity": "basic",
-      "query": "Explain the incident response procedure for database failures.",
-      "expected_tools": ["search_incident_context"],
-      "expected_content": ["database", "failures", "procedure"]
+      "id": "direct_cholera",
+      "category": "direct_condition",
+      "query": "How do you manage cholera?",
+      "expected_conditions": ["cholera"],
+      "expected_keywords": ["oral rehydration", "tetracycline"]
     },
     {
-      "id": "search_complex_1",
-      "category": "search_incident_context",
-      "complexity": "complex",
-      "query": "What are the root causes of memory leaks in our Java application and how do we fix them?",
-      "expected_tools": ["search_incident_context"],
-      "expected_content": ["memory leaks", "Java", "fix", "causes"]
+      "id": "direct_typhoid",
+      "category": "direct_condition",
+      "query": "Clinical features and management of typhoid fever",
+      "expected_conditions": ["typhoid"],
+      "expected_keywords": ["fever"]
     },
     {
-      "id": "query_basic_1",
-      "category": "query_incidents_db",
-      "complexity": "basic",
-      "query": "How many priority 1 incidents occurred in the ASIA region?",
-      "expected_tools": ["query_incidents_db"],
-      "expected_content": ["count", "priority", "ASIA"]
+      "id": "direct_pneumonia",
+      "category": "direct_condition",
+      "query": "Recommended investigations and antibiotics for pneumonia",
+      "expected_conditions": ["pneumonia"],
+      "expected_keywords": ["chest"]
     },
     {
-      "id": "query_basic_2",
-      "category": "query_incidents_db",
-      "complexity": "basic",
-      "query": "What are the top 5 sources of incidents in our system?",
-      "expected_tools": ["query_incidents_db"],
-      "expected_content": ["top", "sources", "count"]
+      "id": "direct_hypertension",
+      "category": "direct_condition",
+      "query": "high blood pressure hypertension management",
+      "expected_conditions": ["hypertension"],
+      "expected_keywords": ["blood pressure"]
     },
     {
-      "id": "query_complex_1",
-      "category": "query_incidents_db",
-      "complexity": "complex",
-      "query": "Which region had the highest number of priority 2 incidents related to database failures in the last quarter?",
-      "expected_tools": ["query_incidents_db"],
-      "expected_content": ["region", "priority", "database", "count"]
+      "id": "direct_pressure_ulcer",
+      "category": "direct_condition",
+      "query": "pressure ulcer prevention and care",
+      "expected_conditions": ["decubitus (pressure) ulcers"],
+      "expected_keywords": ["ulcer"]
     },
     {
-      "id": "refine_basic_1",
-      "category": "assess_and_refine_context",
-      "complexity": "basic",
-      "query": "Could you summarize all the information about load balancer failures?",
-      "expected_tools": ["search_incident_context", "assess_and_refine_context"],
-      "expected_content": ["load balancer", "failures", "summary"]
+      "id": "direct_diabetes",
+      "category": "direct_condition",
+      "query": "Type 2 diabetes mellitus first-line oral therapy",
+      "expected_conditions": ["diabetes mellitus"],
+      "expected_keywords": ["metformin"]
     },
     {
-      "id": "multi_tool_1",
-      "category": "multi_tool",
-      "complexity": "complex",
-      "query": "Compare the frequency of network outages across different regions and summarize the common troubleshooting steps.",
-      "expected_tools": ["query_incidents_db", "search_incident_context", "assess_and_refine_context"],
-      "expected_content": ["network outages", "regions", "frequency", "troubleshooting"]
+      "id": "direct_migraine",
+      "category": "direct_condition",
+      "query": "Migraine headache prophylaxis and acute treatment",
+      "expected_conditions": ["migraine"],
+      "expected_keywords": ["migraine"]
     },
     {
-      "id": "multi_tool_2",
-      "category": "multi_tool",
-      "complexity": "complex",
-      "query": "What are the most common incidents in the CANADA region and what are the recommended resolution steps for them?",
-      "expected_tools": ["query_incidents_db", "search_incident_context", "assess_and_refine_context"],
-      "expected_content": ["CANADA", "common incidents", "resolution steps"]
+      "id": "direct_glaucoma",
+      "category": "direct_condition",
+      "query": "How is glaucoma investigated and treated?",
+      "expected_conditions": ["glaucoma"],
+      "expected_keywords": ["glaucoma"]
     },
     {
-      "id": "edge_case_1",
-      "category": "edge_case",
-      "complexity": "complex",
-      "query": "I need detailed information about an incident that happened yesterday involving our payment processing system.",
-      "expected_tools": ["search_incident_context"],
-      "expected_content": ["payment processing", "incident"]
+      "id": "direct_cataract",
+      "category": "direct_condition",
+      "query": "Clinical features and surgery for cataract",
+      "expected_conditions": ["cataract"],
+      "expected_keywords": ["cataract"]
     },
     {
-      "id": "edge_case_2",
-      "category": "edge_case",
-      "complexity": "complex",
-      "query": "Show me statistical information about our incidents without any additional context.",
-      "expected_tools": ["query_incidents_db"],
-      "expected_content": ["statistical", "incidents", "count"]
+      "id": "direct_sickle_cell",
+      "category": "direct_condition",
+      "query": "Management of sickle cell disease crisis",
+      "expected_conditions": ["sickle cell disease"],
+      "expected_keywords": ["sickle"]
     },
     {
-      "id": "ambiguous_1",
-      "category": "ambiguous",
-      "complexity": "complex",
-      "query": "Tell me about database incidents.",
-      "expected_tools": ["search_incident_context", "query_incidents_db"],
-      "expected_content": ["database", "incidents"]
+      "id": "direct_bph",
+      "category": "direct_condition",
+      "query": "Benign prostatic hyperplasia symptoms and treatment",
+      "expected_conditions": ["benign prostatic hyperplasia"],
+      "expected_keywords": ["prostat"]
+    },
+    {
+      "id": "abbrev_pud",
+      "category": "abbreviation_alias",
+      "query": "How do you diagnose and manage PUD?",
+      "expected_conditions": ["peptic ulcer"],
+      "expected_keywords": ["ulcer"]
+    },
+    {
+      "id": "abbrev_anc",
+      "category": "abbreviation_alias",
+      "query": "ANC schedule and goals in pregnancy",
+      "expected_conditions": ["antenatal care"],
+      "expected_keywords": ["antenatal"]
+    },
+    {
+      "id": "abbrev_cml",
+      "category": "abbreviation_alias",
+      "query": "CML clinical features and investigations",
+      "expected_conditions": ["chronic myeloid leukaemia"],
+      "expected_keywords": ["leukaemia"]
+    },
+    {
+      "id": "abbrev_copd",
+      "category": "abbreviation_alias",
+      "query": "COPD COAD exacerbation treatment",
+      "expected_conditions": ["chronic obstructive airways disease"],
+      "expected_keywords": ["obstructive"]
+    },
+    {
+      "id": "abbrev_tb",
+      "category": "abbreviation_alias",
+      "query": "Pulmonary TB treatment regimen",
+      "expected_conditions": ["tuberculosis"],
+      "expected_keywords": ["tuberculosis"]
+    },
+    {
+      "id": "abbrev_hiv",
+      "category": "abbreviation_alias",
+      "query": "HIV management guidelines",
+      "expected_conditions": ["human immunodeficiency virus"],
+      "expected_keywords": ["hiv"]
+    },
+    {
+      "id": "abbrev_pid",
+      "category": "abbreviation_alias",
+      "query": "PID management in Nigeria",
+      "expected_conditions": ["pelvic inflammatory"],
+      "expected_keywords": ["pelvic"]
+    },
+    {
+      "id": "abbrev_ckd",
+      "category": "abbreviation_alias",
+      "query": "CKD diagnosis and complications",
+      "expected_conditions": ["chronic kidney disease"],
+      "expected_keywords": ["kidney"]
+    },
+    {
+      "id": "abbrev_sle",
+      "category": "abbreviation_alias",
+      "query": "Lupus SLE presentation and treatment",
+      "expected_conditions": ["systemic lupus"],
+      "expected_keywords": ["lupus"]
+    },
+    {
+      "id": "abbrev_dka",
+      "category": "abbreviation_alias",
+      "query": "DKA hyperglycemia in a child",
+      "expected_conditions": ["hyperglycemia in a child"],
+      "expected_keywords": ["insulin", "glucose"]
+    },
+    {
+      "id": "alias_lockjaw",
+      "category": "abbreviation_alias",
+      "query": "Lockjaw tetanus prevention and management",
+      "expected_conditions": ["tetanus"],
+      "expected_keywords": ["tetanus"]
+    },
+    {
+      "id": "alias_river_blindness",
+      "category": "abbreviation_alias",
+      "query": "River blindness treatment",
+      "expected_conditions": ["onchocerciasis"],
+      "expected_keywords": ["onchocerciasis"]
+    },
+    {
+      "id": "alias_sleeping_sickness",
+      "category": "abbreviation_alias",
+      "query": "Sleeping sickness clinical features",
+      "expected_conditions": ["trypanosomiasis"],
+      "expected_keywords": ["trypanosomiasis"]
+    },
+    {
+      "id": "alias_chickenpox",
+      "category": "abbreviation_alias",
+      "query": "Chickenpox varicella management",
+      "expected_conditions": ["varicella"],
+      "expected_keywords": ["varicella"]
+    },
+    {
+      "id": "alias_stroke",
+      "category": "abbreviation_alias",
+      "query": "CVA apoplexy emergency management",
+      "expected_conditions": ["stroke"],
+      "expected_keywords": ["stroke"]
+    },
+    {
+      "id": "alias_cold",
+      "category": "abbreviation_alias",
+      "query": "Common cold coryza treatment",
+      "expected_conditions": ["rhinitis"],
+      "expected_keywords": ["rhinitis"]
+    },
+    {
+      "id": "spell_anemia",
+      "category": "spelling_variant",
+      "query": "anemia in pregnancy treatment",
+      "expected_conditions": ["anemia in pregnancy", "anaemia"],
+      "expected_keywords": ["pregnancy"]
+    },
+    {
+      "id": "spell_edema",
+      "category": "spelling_variant",
+      "query": "edema nephrotic syndrome",
+      "expected_conditions": ["nephrotic syndrome"],
+      "expected_keywords": ["nephrotic"]
+    },
+    {
+      "id": "spell_pediatric_hypo",
+      "category": "spelling_variant",
+      "query": "pediatric hypoglycemia management",
+      "expected_conditions": ["hypoglycemia in a child"],
+      "expected_keywords": ["glucose"]
+    },
+    {
+      "id": "spell_diarrhea_ors",
+      "category": "spelling_variant",
+      "query": "cholera diarrhea ORS rehydration",
+      "expected_conditions": ["cholera"],
+      "expected_keywords": ["oral rehydration"]
+    },
+    {
+      "id": "spell_gonorrhea",
+      "category": "spelling_variant",
+      "query": "gonorrhea in females clinical features",
+      "expected_conditions": ["gonorrhea in females"],
+      "expected_keywords": ["gonor"]
+    },
+    {
+      "id": "drug_al",
+      "category": "drug_query",
+      "query": "Artemether-lumefantrine indication and alternatives",
+      "expected_conditions": ["malaria"],
+      "expected_keywords": ["artemether-lumefantrine", "artesunate"]
+    },
+    {
+      "id": "drug_salbutamol",
+      "category": "drug_query",
+      "query": "Nebulised salbutamol dosing in acute asthma",
+      "expected_conditions": ["bronchial asthma"],
+      "expected_keywords": ["salbutamol", "aminophylline"]
+    },
+    {
+      "id": "drug_antivenom",
+      "category": "drug_query",
+      "query": "Polyvalent anti-venom administration",
+      "expected_conditions": ["snake bite"],
+      "expected_keywords": ["anti-venom", "sodium chloride"]
+    },
+    {
+      "id": "drug_metformin",
+      "category": "drug_query",
+      "query": "Metformin and sulphonylurea contraindications",
+      "expected_conditions": ["diabetes mellitus"],
+      "expected_keywords": ["metformin", "sulphonylurea"]
+    },
+    {
+      "id": "compound_vit_a",
+      "category": "compound_qualifier",
+      "query": "Vitamin A deficiency treatment",
+      "expected_conditions": ["vitamin a deficiency"],
+      "expected_keywords": ["vitamin a"]
+    },
+    {
+      "id": "compound_vit_k",
+      "category": "compound_qualifier",
+      "query": "Vitamin K deficiency bleeding in newborn",
+      "expected_conditions": ["vitamin k deficiency bleeding"],
+      "expected_keywords": ["vitamin k"]
+    },
+    {
+      "id": "compound_newborn_malaria",
+      "category": "compound_qualifier",
+      "query": "Malaria in the newborn clinical features",
+      "expected_conditions": ["malaria in the newborn"],
+      "expected_keywords": ["newborn"]
+    },
+    {
+      "id": "followup_malaria_pregnancy",
+      "category": "multi_turn_followup",
+      "query": "What about prevention and cautions?",
+      "history": [
+        {"role": "user", "content": "Tell me about malaria"},
+        {"role": "assistant", "content": "Malaria is an infectious protozoan disease caused mainly by Plasmodium falciparum."}
+      ],
+      "expected_conditions": ["malaria"],
+      "expected_keywords": ["mefloquine", "bed nets"]
+    },
+    {
+      "id": "followup_asthma_doses",
+      "category": "multi_turn_followup",
+      "query": "What are the doses for adults?",
+      "history": [
+        {"role": "user", "content": "How is bronchial asthma treated?"},
+        {"role": "assistant", "content": "Acute bronchial asthma management includes nebulised salbutamol."}
+      ],
+      "expected_conditions": ["bronchial asthma"],
+      "expected_keywords": ["salbutamol"]
+    },
+    {
+      "id": "dup_scorpion",
+      "category": "duplicate_check",
+      "query": "scorpion sting treatment",
+      "expected_conditions": ["scorpion sting"],
+      "check_no_duplicates": true
+    },
+    {
+      "id": "dup_polio",
+      "category": "duplicate_check",
+      "query": "poliomyelitis clinical features",
+      "expected_conditions": ["poliomyelitis"],
+      "check_no_duplicates": true
+    },
+    {
+      "id": "dup_neonatal_jaundice",
+      "category": "duplicate_check",
+      "query": "neonatal jaundice management",
+      "expected_conditions": ["neonatal jaundice"],
+      "check_no_duplicates": true
+    },
+    {
+      "id": "dup_vit_k",
+      "category": "duplicate_check",
+      "query": "vitamin K deficiency bleeding",
+      "expected_conditions": ["vitamin k deficiency bleeding"],
+      "check_no_duplicates": true
+    },
+    {
+      "id": "oos_software",
+      "category": "out_of_scope",
+      "query": "best python framework for kubernetes microservices",
+      "out_of_scope": true
+    },
+    {
+      "id": "oos_geography",
+      "category": "out_of_scope",
+      "query": "what is the capital city of france and population of paris",
+      "out_of_scope": true
     }
   ]
-} 
+}

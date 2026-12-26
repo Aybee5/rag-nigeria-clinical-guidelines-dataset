@@ -72,6 +72,9 @@ export default function action(state, dispatch) {
         });
 
         let answer = '';
+        let sources = [];
+        let retrievalConfidence = null;
+        let retrievalMode = null;
         const currentChatState = newChat[currentChat] || chat[currentChat];
         let activeChat = currentChatState;
 
@@ -92,26 +95,59 @@ export default function action(state, dispatch) {
           activeChat.id,
           typeingMessage.content,
           (data) => {
-            if (data.content || data.message || data.answer) {
-              answer += data.content || data.message || data.answer || "";
-              if (!newChat[currentChat]) return;
-              newChat[currentChat] = {
-                ...newChat[currentChat],
-                messages: [
-                  ...messages,
-                  {
-                    content: answer,
-                    role: "assistant",
-                    sentTime: Date.now(),
-                    id: Date.now(),
-                  },
-                ],
-              };
-              setState({
-                is: { ...is, thinking: answer.length || false },
-                chat: newChat,
-              });
+            if (data?.error) {
+              console.error('Stream error payload:', data.error);
+              if (newChat[currentChat]) {
+                newChat[currentChat] = {
+                  ...newChat[currentChat],
+                  error: data.error,
+                };
+                setState({
+                  chat: newChat,
+                  is: { ...is, thinking: false },
+                });
+              }
+              return;
             }
+
+            if (Array.isArray(data?.sources)) {
+              sources = data.sources;
+              retrievalConfidence = data.confidence || null;
+              retrievalMode = data.retrieval_mode || null;
+              return;
+            }
+
+            if (typeof data?.content === "string" && data.content.length > 0) {
+              answer += data.content;
+            } else if (typeof data?.message === "string" && data.message.length > 0) {
+              // Treat full-message frames as authoritative replacement to prevent duplication.
+              answer = data.message;
+            } else if (typeof data?.answer === "string" && data.answer.length > 0) {
+              answer = data.answer;
+            } else {
+              return;
+            }
+
+            if (!newChat[currentChat]) return;
+            newChat[currentChat] = {
+              ...newChat[currentChat],
+              messages: [
+                ...messages,
+                {
+                  content: answer,
+                  role: "assistant",
+                  sources,
+                  retrievalConfidence,
+                  retrievalMode,
+                  sentTime: Date.now(),
+                  id: Date.now(),
+                },
+              ],
+            };
+            setState({
+              is: { ...is, thinking: true },
+              chat: newChat,
+            });
           },
           (error) => {
             console.error('Stream error:', error);

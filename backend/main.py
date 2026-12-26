@@ -1,7 +1,8 @@
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Generator
+from typing import Any, Generator
 import json
 import logging
 import time
@@ -19,9 +20,12 @@ from sqlalchemy.orm import Session
 from clinical_rag_agent import create_clinical_rag_agent
 from rag_processing import (
     ENCODED_DIR,
+    contextualize_query,
+    format_retrieved_context,
+    get_clinical_chunks,
+    get_rag_status,
     initialize_vector_database,
-    load_data_from_encoded,
-    retrieve_similar_chunks,
+    retrieve_chunks,
 )
 from db import SessionLocal, init_db
 from models import User, AuthToken, ChatConversation, ChatMessage
@@ -84,6 +88,11 @@ if not google_api_key:
     print("Clinical RAG chat endpoint will fail until GOOGLE_API_KEY is configured.")
 
 
+MAX_HISTORY_MESSAGES = int(os.getenv("MAX_HISTORY_MESSAGES", "6"))
+MAX_USER_MESSAGE_CHARS = int(os.getenv("MAX_USER_MESSAGE_CHARS", "4000"))
+DEFAULT_RETRIEVAL_LIMIT = int(os.getenv("DEFAULT_RETRIEVAL_LIMIT", "5"))
+
+
 # ---------------------------
 # Lifespan
 # ---------------------------
@@ -93,8 +102,8 @@ async def lifespan(app: FastAPI):
     try:
         init_db()
         initialize_vector_database(ENCODED_DIR)
-        clinical_chunks = load_data_from_encoded(ENCODED_DIR)
-        print(f"Initialized clinical RAG index with {len(clinical_chunks)} chunks")
+        clinical_chunks = get_clinical_chunks()
+        logger.info("Initialized clinical RAG index with %d guidelines", len(clinical_chunks))
         yield
     finally:
         pass
@@ -154,24 +163,51 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
 # ---------------------------
 # Clinical retrieval tool
 # ---------------------------
-async def retrieve_clinical_context(query: str, limit: int = 5) -> str:
+async def retrieve_clinical_bundle(
+    query: str,
+    limit: int = DEFAULT_RETRIEVAL_LIMIT,
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     global clinical_chunks
 
-    if clinical_chunks is None:
-        initialize_vector_database(ENCODED_DIR)
-        clinical_chunks = load_data_from_encoded(ENCODED_DIR)
-
     if not limit or limit <= 0:
-        limit = 5
+        limit = DEFAULT_RETRIEVAL_LIMIT
 
-    top_indices = retrieve_similar_chunks(query, top_k=limit)
+    if clinical_chunks is None:
+        await asyncio.to_thread(initialize_vector_database, ENCODED_DIR)
+        clinical_chunks = get_clinical_chunks()
 
-    sections = []
-    for rank, index in enumerate(top_indices, start=1):
-        item = clinical_chunks[int(index)]
-        sections.append(f"[Source {rank}: {item['filename']}]\n{item['content']}")
+    effective_query = contextualize_query(query, history)
+    results = await asyncio.to_thread(retrieve_chunks, effective_query, limit)
+    context = format_retrieved_context(results)
+    sources = [
+        {
+            "rank": item["rank"],
+            "condition_name": item["condition_name"],
+            "source": item["source"],
+            "confidence": item["confidence"],
+            "score": item["score"],
+        }
+        for item in results
+    ]
+    overall_confidence = results[0]["overall_confidence"] if results else "none"
+    retrieval_mode = results[0]["retrieval_mode"] if results else "bm25"
 
-    return "\n\n".join(sections)
+    return {
+        "effective_query": effective_query,
+        "results": results,
+        "context": context,
+        "sources": sources,
+        "confidence": overall_confidence,
+        "retrieval_mode": retrieval_mode,
+    }
+
+
+async def retrieve_clinical_context(
+    query: str, limit: int = DEFAULT_RETRIEVAL_LIMIT
+) -> str:
+    bundle = await retrieve_clinical_bundle(query, limit=limit)
+    return bundle["context"]
 
 
 # ---------------------------
@@ -327,72 +363,125 @@ async def ask_chat(
     started = time.perf_counter()
     logger.info("ask_chat start chat_id=%s user_id=%s", chat_id, current_user.id)
 
+    user_message = (request.message or "").strip()
+    if not user_message:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if len(user_message) > MAX_USER_MESSAGE_CHARS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Message exceeds maximum length of {MAX_USER_MESSAGE_CHARS} characters",
+        )
+
     try:
         chat = db.scalar(select(ChatConversation).where(ChatConversation.id == chat_id))
         if not chat or chat.user_id != current_user.id:
             raise HTTPException(status_code=404, detail="Chat not found")
 
+        # Load the MOST RECENT messages in descending order, then reverse to chronological order
+        previous_messages = list(
+            reversed(
+                db.scalars(
+                    select(ChatMessage)
+                    .where(ChatMessage.chat_id == chat_id)
+                    .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                    .limit(MAX_HISTORY_MESSAGES)
+                ).all()
+            )
+        )
+        history = [
+            {"role": msg.role, "content": msg.content} for msg in previous_messages
+        ]
+        logger.info("loaded %d most recent previous messages", len(history))
+
         t0 = time.perf_counter()
-        clinical_agent = create_clinical_rag_agent(retrieve_clinical_context)
+        clinical_agent = create_clinical_rag_agent()
         logger.info("create_clinical_rag_agent took %.3fs", time.perf_counter() - t0)
 
         t1 = time.perf_counter()
-        context = await retrieve_clinical_context(request.message, limit=5)
-        logger.info("retrieve_clinical_context took %.3fs", time.perf_counter() - t1)
+        bundle = await retrieve_clinical_bundle(
+            user_message, limit=DEFAULT_RETRIEVAL_LIMIT, history=history
+        )
+        logger.info(
+            "retrieve_clinical_bundle took %.3fs mode=%s confidence=%s sources=%d",
+            time.perf_counter() - t1,
+            bundle["retrieval_mode"],
+            bundle["confidence"],
+            len(bundle["sources"]),
+        )
 
-        previous_messages = db.scalars(
-            select(ChatMessage)
-            .where(ChatMessage.chat_id == chat_id)
-            .order_by(ChatMessage.created_at.asc())
-            .limit(4)
-        ).all()
-        logger.info("loaded %d previous messages", len(previous_messages))
-
-        conversation_history = ""
-        if previous_messages:
-            conversation_history = "Previous conversation context:\n"
-            for msg in previous_messages[-4:]:
-                role = "User" if msg.role == "user" else "Assistant"
-                conversation_history += f"{role}: {msg.content}\n"
-            conversation_history += "\n"
-
-        db.add(ChatMessage(chat_id=chat.id, role="user", content=request.message))
+        db.add(ChatMessage(chat_id=chat.id, role="user", content=user_message))
         db.commit()
 
-        async def stream_generator():
-            full_answer = ""
-            enhanced_message = (
-                f"{conversation_history}New user question: {request.message}"
-            )
+        chat_pk = chat.id
+        context = bundle["context"]
+        sources = bundle["sources"]
+        confidence = bundle["confidence"]
+        retrieval_mode = bundle["retrieval_mode"]
 
-            logger.info("streaming started chat_id=%s", chat_id)
+        async def stream_generator():
+            full_answer_parts: list[str] = []
             first_chunk = True
 
-            async for delta in clinical_agent.stream_answer(enhanced_message, context):
-                if first_chunk:
-                    logger.info(
-                        "first stream chunk after %.3fs", time.perf_counter() - started
-                    )
-                    first_chunk = False
+            # Send retrieval metadata first (frontend ignores non-content frames safely)
+            yield f"data: {json.dumps({'sources': sources, 'confidence': confidence, 'retrieval_mode': retrieval_mode})}\n\n"
+            logger.info("streaming started chat_id=%s", chat_pk)
 
-                full_answer += delta
-                yield f"data: {json.dumps({'content': delta})}\n\n"
+            try:
+                async for delta in clinical_agent.stream_answer(
+                    user_message,
+                    context,
+                    history=history,
+                    confidence=confidence,
+                ):
+                    if first_chunk:
+                        logger.info(
+                            "first stream chunk after %.3fs",
+                            time.perf_counter() - started,
+                        )
+                        first_chunk = False
 
-            db.add(
-                ChatMessage(
-                    chat_id=chat.id, role="assistant", content=full_answer.strip()
+                    full_answer_parts.append(delta)
+                    yield f"data: {json.dumps({'content': delta})}\n\n"
+
+                full_answer = "".join(full_answer_parts).strip()
+                if full_answer:
+                    stream_db = SessionLocal()
+                    try:
+                        stream_db.add(
+                            ChatMessage(
+                                chat_id=chat_pk,
+                                role="assistant",
+                                content=full_answer,
+                            )
+                        )
+                        stream_db.commit()
+                    finally:
+                        stream_db.close()
+
+                logger.info(
+                    "ask_chat done chat_id=%s total=%.3fs",
+                    chat_pk,
+                    time.perf_counter() - started,
                 )
-            )
-            db.commit()
+                yield "data: [DONE]\n\n"
+            except asyncio.CancelledError:
+                logger.info("stream cancelled by client chat_id=%s", chat_pk)
+                raise
+            except Exception as stream_err:
+                logger.exception("Error while streaming /chats/%s/ask", chat_pk)
+                yield f"data: {json.dumps({'error': 'Failed to generate response. Please try again.'})}\n\n"
+                yield "data: [DONE]\n\n"
 
-            logger.info(
-                "ask_chat done chat_id=%s total=%.3fs",
-                chat_id,
-                time.perf_counter() - started,
-            )
-            yield f"data: {json.dumps({'message': full_answer.strip()})}\n\n"
-
-        return StreamingResponse(stream_generator(), media_type="text/event-stream")
+        return StreamingResponse(
+            stream_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("Error in /chats/%s/ask", chat_id)
         raise HTTPException(status_code=500, detail=str(e))
@@ -420,7 +509,11 @@ def delete_chat(
 def health_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
-        return {"status": "healthy", "database": "connected"}
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "rag": get_rag_status(),
+        }
     except Exception as e:
         return {"status": "unhealthy", "error": str(e)}
 
