@@ -270,29 +270,21 @@ _FOLLOW_UP_PRONOUNS = frozenset(
         "patient",
     }
 )
-_FOLLOW_UP_STARTERS = (
+_CONVERSATIONAL_FOLLOW_UP_PREFIXES = (
     "what about",
     "how about",
     "and for",
     "and in",
     "and what",
-    "also",
+    "also ",
     "what else",
     "any alternative",
     "alternatives",
     "side effect",
-    "adverse",
+    "adverse reaction",
     "contraindication",
-    "dose",
-    "doses",
-    "dosing",
-    "dosage",
-    "monitoring",
     "follow up",
     "follow-up",
-    "complication",
-    "prevention",
-    "prevent",
     "in pregnancy",
     "in pregnant",
     "for pregnant",
@@ -302,12 +294,6 @@ _FOLLOW_UP_STARTERS = (
     "in adult",
     "if severe",
     "when to refer",
-    "differential",
-    "investigation",
-    "treatment",
-    "management",
-    "symptom",
-    "sign",
 )
 
 
@@ -872,6 +858,7 @@ class BM25Index:
         self.doc_lengths: list[float] = []
         self.alias_phrases: list[list[str]] = []
         self.condition_keys: list[str] = []
+        self.condition_key_tokens: list[frozenset[str]] = []
 
         total_length = 0.0
         for rec in records:
@@ -896,7 +883,9 @@ class BM25Index:
             self.doc_lengths.append(doc_len)
             total_length += doc_len
             self.alias_phrases.append(rec.get("alias_phrases") or [])
-            self.condition_keys.append(_canonical_title_key(rec.get("condition_name", "")))
+            cond_key = _canonical_title_key(rec.get("condition_name", ""))
+            self.condition_keys.append(cond_key)
+            self.condition_key_tokens.append(frozenset(cond_key.split()) if cond_key else frozenset())
 
         self.avgdl = (total_length / self.n_docs) if self.n_docs > 0 else 1.0
         self.idf: dict[str, float] = {
@@ -955,7 +944,7 @@ class BM25Index:
                             hits += 1
                 coverages[i] = hits / n_base
 
-            # Strong phrase boost when query directly names a condition or alias
+            # Strong phrase boost when query directly names a condition, alias, or synonym-expanded title
             if canonical_query:
                 best_phrase_boost = 0.0
                 for phrase in self.alias_phrases[i]:
@@ -968,6 +957,13 @@ class BM25Index:
                         boost = 6.0 + min(4.0, word_count * 1.2)
                         if boost > best_phrase_boost:
                             best_phrase_boost = boost
+
+                # Also boost when a query acronym/synonym covers all tokens of a multi-word condition title
+                if best_phrase_boost == 0.0 and self.condition_key_tokens[i]:
+                    cond_toks = self.condition_key_tokens[i]
+                    if len(cond_toks) >= 2 and cond_toks.issubset(term_weights.keys()):
+                        best_phrase_boost = 5.0 + min(3.0, len(cond_toks) * 0.8)
+
                 score += best_phrase_boost
 
             scores[i] = score
@@ -1178,7 +1174,10 @@ def contextualize_query(
     is_follow_up = False
     if not has_known_condition:
         raw_words = set(_TOKEN_RE.findall(lower))
-        if any(lower.startswith(prefix) or prefix in lower for prefix in _FOLLOW_UP_STARTERS):
+        if any(
+            lower.startswith(prefix) or (len(prefix) > 6 and prefix in lower)
+            for prefix in _CONVERSATIONAL_FOLLOW_UP_PREFIXES
+        ):
             is_follow_up = True
         elif len(tokens) <= 5:
             is_follow_up = True
@@ -1339,9 +1338,13 @@ def retrieve_chunks(
             rec = records[idx]
             # Near-duplicate suppression (e.g. SCORPION STING vs SCORPION STING_2,
             # NEONATAL JAUNDICE vs NEONTAL JAUNDICE, POLIOMYELITIS vs _2)
+            rec_title_key = _canonical_title_key(rec["condition_name"])
             is_dup = False
             for sel_idx in selected:
                 sel_rec = records[sel_idx]
+                if rec_title_key and rec_title_key == _canonical_title_key(sel_rec["condition_name"]):
+                    is_dup = True
+                    break
                 jaccard = _jaccard_similarity(rec["dedup_tokens"], sel_rec["dedup_tokens"])
                 if jaccard >= dedup_jaccard_threshold:
                     is_dup = True

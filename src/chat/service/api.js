@@ -134,7 +134,7 @@ export async function getChatHistory(chatId) {
   }
 }
 
-export async function askQuestion(chatId, message, onMessage, onError, onEnd) {
+export async function askQuestion(chatId, message, onMessage, onError, onEnd, signal) {
   try {
     const response = await fetch(`${API_URL}/chats/${chatId}/ask`, {
       method: 'POST',
@@ -143,7 +143,8 @@ export async function askQuestion(chatId, message, onMessage, onError, onEnd) {
         'Accept': 'text/event-stream',
         'Authorization': `Bearer ${localStorage.getItem('access_token') || ''}`
       },
-      body: JSON.stringify({ message })
+      body: JSON.stringify({ message }),
+      signal
     });
 
     if (!response.ok) {
@@ -195,6 +196,10 @@ export async function askQuestion(chatId, message, onMessage, onError, onEnd) {
       }
     }
   } catch (error) {
+    if (error?.name === 'AbortError') {
+      onEnd && onEnd();
+      return;
+    }
     console.error('Chat context error:', error);
     onError && onError('Failed to fetch chat context.');
   }

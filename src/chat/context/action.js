@@ -1,6 +1,8 @@
 import { createNewChat, askQuestion, deleteChat } from "../service/api";
 import { isServerChatId } from "./chatId";
 
+let activeStreamController = null;
+
 export default function action(state, dispatch) {
   const setState = (payload = {}) =>
     dispatch({
@@ -75,8 +77,16 @@ export default function action(state, dispatch) {
         let sources = [];
         let retrievalConfidence = null;
         let retrievalMode = null;
+        const assistantMessageId = Date.now() + 1;
+        const assistantSentTime = Date.now();
         const currentChatState = newChat[currentChat] || chat[currentChat];
         let activeChat = currentChatState;
+
+        if (activeStreamController) {
+          activeStreamController.abort();
+        }
+        const streamController = new AbortController();
+        activeStreamController = streamController;
 
         if (!isServerChatId(activeChat?.id)) {
           const createdChat = await createNewChat(activeChat?.title || "New Conversation");
@@ -95,6 +105,7 @@ export default function action(state, dispatch) {
           activeChat.id,
           typeingMessage.content,
           (data) => {
+            if (streamController.signal.aborted) return;
             if (data?.error) {
               console.error('Stream error payload:', data.error);
               if (newChat[currentChat]) {
@@ -139,8 +150,8 @@ export default function action(state, dispatch) {
                   sources,
                   retrievalConfidence,
                   retrievalMode,
-                  sentTime: Date.now(),
-                  id: Date.now(),
+                  sentTime: assistantSentTime,
+                  id: assistantMessageId,
                 },
               ],
             };
@@ -150,10 +161,13 @@ export default function action(state, dispatch) {
             });
           },
           (error) => {
+            if (activeStreamController === streamController) {
+              activeStreamController = null;
+            }
             console.error('Stream error:', error);
             if (newChat[currentChat]) {
               newChat[currentChat] = {
-                ...chat[currentChat],
+                ...newChat[currentChat],
                 error,
               };
               setState({
@@ -163,10 +177,14 @@ export default function action(state, dispatch) {
             }
           },
           () => {
+            if (activeStreamController === streamController) {
+              activeStreamController = null;
+            }
             setState({
               is: { ...is, thinking: false },
             });
-          }
+          },
+          streamController.signal
         );
       } catch (error) {
         console.error('Error sending message:', error);
@@ -277,6 +295,10 @@ export default function action(state, dispatch) {
     },
 
     stopResonse() {
+      if (activeStreamController) {
+        activeStreamController.abort();
+        activeStreamController = null;
+      }
       setState({
         is: { ...state.is, thinking: false },
       });

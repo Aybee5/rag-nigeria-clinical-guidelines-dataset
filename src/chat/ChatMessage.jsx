@@ -123,6 +123,7 @@ function SourceCitations({ sources, retrievalConfidence, retrievalMode }) {
 
 export function MessageItem(props) {
   const {
+    index,
     content,
     sentTime,
     role,
@@ -143,7 +144,7 @@ export function MessageItem(props) {
                 <Icon
                   className={styles.icon}
                   type="trash"
-                  onClick={removeMessage}
+                  onClick={() => removeMessage(index)}
                 />
               </Tooltip>
               {role === "user" ? (
@@ -249,7 +250,7 @@ export function MessageContainer() {
       {messages?.length ? (
         <div className={styles.container}>
           {messages.map((item, index) => (
-            <MessageItem key={index} {...item} />
+            <MessageItem key={item.id ?? index} index={index} {...item} />
           ))}
           {message?.error && <Error />}
         </div>

@@ -111,13 +111,20 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+DEFAULT_CORS_ORIGINS = [
+    "https://www.healthbot.com.ng",
+    "http://localhost:8080",
+    "http://localhost:8000",
+    "https://healthbot.com.ng",
+]
+_env_cors = os.getenv("CORS_ORIGINS", "")
+CORS_ORIGINS = [
+    origin.strip() for origin in _env_cors.split(",") if origin.strip()
+] or DEFAULT_CORS_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://www.healthbot.com.ng",
-        "http://localhost:8080",
-        "https://healthbot.com.ng",
-    ],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -336,7 +343,7 @@ def get_chat_messages(
     messages = db.scalars(
         select(ChatMessage)
         .where(ChatMessage.chat_id == chat_id)
-        .order_by(ChatMessage.created_at.asc())
+        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
     ).all()
 
     return {
@@ -482,9 +489,15 @@ async def ask_chat(
         )
     except HTTPException:
         raise
-    except Exception as e:
+    except ValueError as e:
+        logger.warning("Configuration error in /chats/%s/ask: %s", chat_id, e)
+        raise HTTPException(
+            status_code=503,
+            detail="Clinical assistant is temporarily unavailable due to server configuration.",
+        )
+    except Exception:
         logger.exception("Error in /chats/%s/ask", chat_id)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @app.delete("/chats/{chat_id}")

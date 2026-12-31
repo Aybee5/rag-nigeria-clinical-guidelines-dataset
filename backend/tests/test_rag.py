@@ -179,6 +179,12 @@ class TestRAGProcessing(unittest.TestCase):
         standalone = rag_processing.contextualize_query("How do you treat cholera?", history)
         self.assertNotIn("malaria", standalone.lower())
 
+        # Standalone multi-word query containing generic words like "treatment" should NOT inherit malaria
+        standalone_generic = rag_processing.contextualize_query(
+            "What is the treatment for high blood pressure in adults?", history
+        )
+        self.assertNotIn("malaria", standalone_generic.lower())
+
     def test_rate_limiter_and_query_cache(self):
         limiter = rag_processing.EmbeddingRateLimiter(rpm_limit=10, tpm_limit=100, rpd_limit=2)
         limiter.acquire("hello")
@@ -325,6 +331,21 @@ class TestFastAPIEndpoints(unittest.TestCase):
         sent_contents = fake_client.models_api.calls[0]["contents"]
         sent_texts = [c.parts[0].text for c in sent_contents[:-1]]
         self.assertEqual(sent_texts, [f"msg_{i}" for i in range(2, 8)])
+
+    def test_ask_hides_internal_exception_details(self):
+        with patch.object(
+            app_main,
+            "create_clinical_rag_agent",
+            side_effect=RuntimeError("secret database connection string"),
+        ):
+            resp = self.client.post(
+                f"/chats/{self.chat.id}/ask",
+                json={"message": "What is malaria?"},
+                headers=self.headers,
+            )
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.json()["detail"], "Internal server error")
+        self.assertNotIn("secret", resp.text)
 
 
 if __name__ == "__main__":
