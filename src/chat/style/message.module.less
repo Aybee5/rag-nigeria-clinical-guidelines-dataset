@@ -91,6 +91,8 @@
     font-size: var(--font-size-base);
     padding: var(--spacing);
     min-width: 300px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   &_tool {
     margin-bottom: var(--spacing);
@@ -110,6 +112,9 @@
     margin-left: 38px;
     justify-content: flex-end;
     margin-right: var(--spacing);
+    .item_inner {
+      background-color: rgba(0, 136, 255, 0.1);
+    }
   }
 }
 .user {
@@ -243,4 +248,50 @@
 }
 .confidence_low {
   color: var(--red-dark);
+}
+
+@media screen and (max-width: 768px) {
+  .header {
+    // Leave room on the right so controls clear the floating sign-out pill.
+    padding-right: 84px;
+    &_title {
+      font-size: var(--font-size-middle);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  // Roomier tap targets for header controls.
+  .icon {
+    padding: var(--spacing) var(--spacing-min);
+  }
+
+  .container {
+    padding: var(--spacing-min);
+  }
+  .item {
+    &_content {
+      margin-left: var(--spacing-min);
+      margin-right: var(--spacing-min);
+    }
+    &_inner {
+      min-width: 0;
+    }
+    &_user {
+      margin-left: var(--spacing);
+      margin-right: var(--spacing-min);
+    }
+  }
+
+  .bar {
+    // Respect the iOS home-indicator safe area.
+    padding-bottom: calc(var(--spacing) + env(safe-area-inset-bottom));
+  }
+  // 16px input prevents iOS Safari from auto-zooming on focus.
+  .bar_type textarea {
+    font-size: 16px;
+  }
+  .bar_icon .icon {
+    padding: var(--spacing);
+  }
 }

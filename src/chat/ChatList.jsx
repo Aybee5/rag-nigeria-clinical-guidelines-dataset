@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Icon, Title, Textarea, Popover, Button } from "@/components";
 import { useGlobal } from "./context";
+import { useIsMobile } from "./hooks";
 import { classnames } from "../components/utils";
 import styles from "./style/list.module";
 
@@ -46,9 +47,14 @@ export function ListTool(props) {
 }
 
 export function CreateNew() {
-  const { newChat } = useGlobal();
+  const { newChat, setIs } = useGlobal();
+  const isMobile = useIsMobile();
+  const handleNew = () => {
+    newChat();
+    if (isMobile) setIs({ sidebar: false });
+  };
   return (
-    <div className={styles.new} onClick={newChat}>
+    <div className={styles.new} onClick={handleNew}>
       <Icon type="add" />
       New Conversations
     </div>
@@ -178,7 +184,13 @@ export function EditItem(props) {
 export function ChatItem(props) {
   const { icon } = props;
   const [color, ico] = icon || [1, "files"];
-  const { setState, currentChat, currentEditor } = useGlobal();
+  const { setState, setIs, currentChat, currentEditor } = useGlobal();
+  const isMobile = useIsMobile();
+  const handleSelect = () => {
+    setState({ currentChat: props.index });
+    // Auto-close the drawer after picking a conversation on mobile.
+    if (isMobile) setIs({ sidebar: false });
+  };
   const item = (
     <React.Fragment>
       <TagIco ico={ico} color={color} />
@@ -198,7 +210,7 @@ export function ChatItem(props) {
         styles.item,
         currentChat === props.index && styles.current,
       )}
-      onClick={() => setState({ currentChat: props.index })}
+      onClick={handleSelect}
     >
       {currentEditor === props.index ? <EditItem {...props} /> : item}
     </div>
